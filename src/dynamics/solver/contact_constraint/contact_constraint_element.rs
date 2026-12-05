@@ -13,9 +13,13 @@ use simba::simd::SimdValue;
 #[cfg(feature = "block-solver")]
 pub(crate) const BLOCK_SOLVER_MIN_CONDITION: crate::math::Real = 0.01;
 
-/// Solves the coupled 2×2 tangent system `K·Δλ = dvel`. When `K` is singular, as for a body
-/// whose rotations and one in-plane translation are locked, the coupled inverse vanishes and
-/// would discard friction along the free tangent too, so each tangent uses its own diagonal.
+/// Relative determinant below which the tangent effective-mass matrix `K` is treated as rank one.
+#[cfg(feature = "dim3")]
+const TANGENT_RANK_ONE_CONDITION: crate::math::Real = 1.0e-5;
+
+/// Solves the coupled 2×2 tangent system `K·Δλ = dvel`. A body that locks its rotations and one
+/// translation has a single movable direction in some contact planes, so `K` is rank one. Its
+/// pseudo-inverse `K / tr(K)²` then applies friction along that direction only.
 #[cfg(feature = "dim3")]
 #[inline]
 fn tangent_delta_impulse<N: ScalarType>(r: &[N; DIM], dvel_0: N, dvel_1: N) -> na::Vector2<N> {
@@ -23,17 +27,20 @@ fn tangent_delta_impulse<N: ScalarType>(r: &[N; DIM], dvel_0: N, dvel_1: N) -> n
     let k11 = r[0];
     let k22 = r[1];
     let k12 = r[2] * N::splat(0.5);
-    let inv_det = crate::utils::simd_inv(k11 * k22 - k12 * k12);
+    let det = k11 * k22 - k12 * k12;
+    let inv_det = crate::utils::simd_inv(det);
     let coupled = na::vector![
         (k22 * dvel_0 - k12 * dvel_1) * inv_det,
         (k11 * dvel_1 - k12 * dvel_0) * inv_det
     ];
-    let decoupled = na::vector![
-        dvel_0 * crate::utils::simd_inv(k11),
-        dvel_1 * crate::utils::simd_inv(k22)
+    let trace = k11 + k22;
+    let inv_trace_sq = crate::utils::simd_inv(trace * trace);
+    let rank_one = na::vector![
+        (k11 * dvel_0 + k12 * dvel_1) * inv_trace_sq,
+        (k12 * dvel_0 + k22 * dvel_1) * inv_trace_sq
     ];
-    let singular = inv_det.simd_le(N::zero()) & inv_det.simd_ge(N::zero());
-    decoupled.select(singular, coupled)
+    let singular = det.simd_le(N::splat(TANGENT_RANK_ONE_CONDITION) * k11 * k22);
+    rank_one.select(singular, coupled)
 }
 
 #[derive(Copy, Clone, Debug)]
