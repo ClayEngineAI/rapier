@@ -96,8 +96,8 @@ pub struct BroadPhaseBvh {
     #[cfg_attr(feature = "serde-serialize", serde(default))]
     pub adaptive_change_detection_margin: bool,
     /// True when the last `update` deferred its (quality-only) BVH optimization pass
-    /// so the physics pipeline can run it concurrently with the narrow phase and
-    /// solver; consumed by [`Self::take_deferred_optimize`].
+    /// so the physics pipeline can run it concurrently with the narrow phase;
+    /// consumed by [`Self::take_deferred_optimize`].
     #[cfg_attr(feature = "serde-serialize", serde(skip))]
     deferred_optimize_pending: bool,
 }
@@ -135,13 +135,10 @@ pub(crate) fn run_bvh_optimize(tree: &mut Bvh, workspace: &mut BvhWorkspace) {
 }
 
 /// A pending (quality-only) BVH optimization pass, extracted from the broad-phase so
-/// it can run on another thread while the rest of the step doesn't touch the tree.
+/// it can run on another thread during narrow-phase collision detection.
 ///
-/// Deferred in every build, so every consumer sees the same tree at the same point of
-/// the step: with a spare worker the pass runs concurrently, otherwise it runs inline
-/// at the join point (see `PhysicsPipeline::join_deferred_bvh_optimize`). Running it
-/// eagerly instead would optimize the tree *before* this step's pair traversal rather
-/// than after — a different tree, hence different pairs.
+/// The broad phase has finished its pair traversal when this pass is extracted.
+/// The collision-detection scope rejoins it before the tree is needed again.
 pub(crate) struct DeferredBvhOptimize {
     tree: Bvh,
     workspace: BvhWorkspace,

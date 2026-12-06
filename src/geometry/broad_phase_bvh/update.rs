@@ -267,7 +267,7 @@ impl BroadPhaseBvh {
             && self.optimization_strategy == BvhOptimizationStrategy::SubtreeOptimizer;
 
         // The optimizer is quality-only: defer it (plus its flag-preserving refit) to overlap the narrow
-        // phase and solver; inline only when a full refit is needed anyway. Insertions need
+        // phase; inline only when a full refit is needed anyway. Insertions need
         // NO full refit (`Bvh` maintains ancestor AABBs/counts; `refit_partial` resolves their flags — vital for huge mostly-static scenes); removals do (flag raw-merge into ancestors + orphaned wide nodes).
         let must_full_refit = first_pass || !removed_colliders.is_empty() || forced_reinsertion;
         let defer_optimize = run_optimizer && !must_full_refit;
