@@ -13,6 +13,36 @@ use simba::simd::SimdValue;
 #[cfg(feature = "block-solver")]
 pub(crate) const BLOCK_SOLVER_MIN_CONDITION: crate::math::Real = 0.01;
 
+/// Relative determinant below which the tangent effective-mass matrix `K` is treated as rank one.
+#[cfg(feature = "dim3")]
+const TANGENT_RANK_ONE_CONDITION: crate::math::Real = 1.0e-5;
+
+/// Solves the coupled 2×2 tangent system `K·Δλ = dvel`. A body that locks its rotations and one
+/// translation has a single movable direction in some contact planes, so `K` is rank one. Its
+/// pseudo-inverse `K / tr(K)²` then applies friction along that direction only.
+#[cfg(feature = "dim3")]
+#[inline]
+fn tangent_delta_impulse<N: ScalarType>(r: &[N; DIM], dvel_0: N, dvel_1: N) -> na::Vector2<N> {
+    use simba::simd::{SimdPartialOrd, SimdValue};
+    let k11 = r[0];
+    let k22 = r[1];
+    let k12 = r[2] * N::splat(0.5);
+    let det = k11 * k22 - k12 * k12;
+    let inv_det = crate::utils::simd_inv(det);
+    let coupled = na::vector![
+        (k22 * dvel_0 - k12 * dvel_1) * inv_det,
+        (k11 * dvel_1 - k12 * dvel_0) * inv_det
+    ];
+    let trace = k11 + k22;
+    let inv_trace_sq = crate::utils::simd_inv(trace * trace);
+    let rank_one = na::vector![
+        (k11 * dvel_0 + k12 * dvel_1) * inv_trace_sq,
+        (k12 * dvel_0 + k22 * dvel_1) * inv_trace_sq
+    ];
+    let singular = det.simd_le(N::splat(TANGENT_RANK_ONE_CONDITION) * k11 * k22);
+    rank_one.select(singular, coupled)
+}
+
 #[derive(Copy, Clone, Debug)]
 pub(crate) struct ContactConstraintTangentPart<N: ScalarType> {
     pub torque_dir1: [N::AngVector; DIM - 1],
@@ -143,14 +173,7 @@ impl<N: ScalarType> ContactConstraintTangentPart<N> {
             // `K` the tangent effective-mass matrix. A 1D solve along `dvel` leaves an
             // orthogonal residual when `K` is anisotropic; iterating it rotates energy between
             // the tangents and pumps the friction-only mode of large stacks into ejection.
-            let k11 = self.r[0];
-            let k22 = self.r[1];
-            let k12 = self.r[2] * N::splat(0.5);
-            let inv_det = crate::utils::simd_inv(k11 * k22 - k12 * k12);
-            let delta_impulse = na::vector![
-                (k22 * dvel_0 - k12 * dvel_1) * inv_det,
-                (k11 * dvel_1 - k12 * dvel_0) * inv_det
-            ];
+            let delta_impulse = tangent_delta_impulse(&self.r, dvel_0, dvel_1);
             let new_impulse = self.impulse - delta_impulse;
             let new_impulse = {
                 let _disable_fe_except =
@@ -676,14 +699,7 @@ where
 
         // Exact coupled 2×2 solve — see `ContactConstraintTangentPart::solve`
         // for why the directional approximation must not be used here.
-        let k11 = self.r[0];
-        let k22 = self.r[1];
-        let k12 = self.r[2] * N::splat(0.5);
-        let inv_det = crate::utils::simd_inv(k11 * k22 - k12 * k12);
-        let delta_impulse = na::vector![
-            (k22 * dvel_0 - k12 * dvel_1) * inv_det,
-            (k11 * dvel_1 - k12 * dvel_0) * inv_det
-        ];
+        let delta_impulse = tangent_delta_impulse(&self.r, dvel_0, dvel_1);
         let new_impulse = self.impulse - delta_impulse;
         let new_impulse = {
             let _disable_fe_except =

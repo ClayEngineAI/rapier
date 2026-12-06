@@ -375,8 +375,11 @@ impl ContactWithTwistFrictionBuilder<SimdReal> {
         out_constraint.tangent_part.ii_torque_dir1 = ii_torque_dirs1;
         out_constraint.tangent_part.ii_torque_dir2 = ii_torque_dirs2;
 
+        let imsum = poses1.im + poses2.im;
         out_constraint.tangent_part.r[2] = SimdReal::splat(2.0)
-            * (ii_torque_dirs1[0].gdot(torque_dirs1[1]) + ii_torque_dirs2[0].gdot(torque_dirs2[1]));
+            * (tangents1[0].gdot(imsum.component_mul(&tangents1[1]))
+                + ii_torque_dirs1[0].gdot(torque_dirs1[1])
+                + ii_torque_dirs2[0].gdot(torque_dirs2[1]));
 
         #[cfg(feature = "block-solver")]
         {

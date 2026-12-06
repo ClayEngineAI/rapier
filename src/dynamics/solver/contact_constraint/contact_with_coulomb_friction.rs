@@ -292,8 +292,10 @@ impl ContactWithCoulombFrictionBuilder {
             {
                 // TODO PERF: we already applied the inverse inertia to the torque
                 //            dire before. Could we reuse the value instead of retransforming?
+                let imsum = poses1.im + poses2.im;
                 let r2 = SimdReal::splat(2.0)
-                    * (out_constraint.tangent_part[k].ii_torque_dir1[0]
+                    * (tangents1[0].gdot(imsum.component_mul(&tangents1[1]))
+                        + out_constraint.tangent_part[k].ii_torque_dir1[0]
                         .gdot(out_constraint.tangent_part[k].torque_dir1[1])
                         + out_constraint.tangent_part[k].ii_torque_dir2[0]
                             .gdot(out_constraint.tangent_part[k].torque_dir2[1]));
