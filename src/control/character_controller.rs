@@ -643,6 +643,22 @@ impl KinematicCharacterController {
         // An object is climbing if the tangential movement induced by its vertical movement points upward.
         let climbing = self.up.dot(decomp.vertical_tangent) > 0.0;
 
+        #[cfg(feature = "dim2")]
+        if hit.is_nonslip_slope && !hit.is_wall && self.up.dot(hit.toi.normal1) > 0.0 && slipping {
+            // On a walkable floor, gravity must not add downhill travel. Keep the
+            // tangent from the remaining horizontal movement, including platform carry.
+            let [_, horizontal] = self.split_into_components(translation_remaining);
+            let travel =
+                self.decompose_hit(horizontal, &hit.toi).vertical_tangent + decomp.normal_part;
+            // A stopped sweep needs no separation nudge. When continuing, separate
+            // along up so maintaining clearance cannot move the character sideways.
+            return if travel == Vector::ZERO {
+                travel
+            } else {
+                travel + self.up * normal_nudge_factor
+            };
+        }
+
         let allowed_movement = if hit.is_wall && climbing && !climbing_intent {
             // Can’t climb the slope, remove the vertical tangent motion induced by the forward motion.
             decomp.horizontal_tangent + decomp.normal_part
@@ -666,7 +682,7 @@ impl KinematicCharacterController {
 
     fn compute_hit_info(&self, toi: ShapeCastHit) -> HitInfo {
         #[cfg(feature = "dim2")]
-        let angle_with_floor = self.up.angle_to(toi.normal1);
+        let angle_with_floor = self.up.angle_to(toi.normal1).abs();
         #[cfg(feature = "dim3")]
         let angle_with_floor = self.up.angle_between(toi.normal1);
         let is_ceiling = self.up.dot(toi.normal1) < 0.0;
@@ -828,7 +844,7 @@ impl KinematicCharacterController {
             let slope_translation = horizontal_slope_translation + vertical_slope_translation;
 
             #[cfg(feature = "dim2")]
-            let angle_with_floor = self.up.angle_to(hit.normal1);
+            let angle_with_floor = self.up.angle_to(hit.normal1).abs();
             #[cfg(feature = "dim3")]
             let angle_with_floor = self.up.angle_between(hit.normal1);
             let climbing = self.up.dot(slope_translation) >= 0.0;

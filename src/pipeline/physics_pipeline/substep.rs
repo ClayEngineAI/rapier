@@ -242,9 +242,6 @@ impl PhysicsPipeline {
         integration_parameters: &IntegrationParameters,
         broad_phase: &mut BroadPhaseBvh,
     ) {
-        // Join the concurrent tree-optimization pass right before the tree writes.
-        self.join_deferred_bvh_optimize(broad_phase);
-
         for (handle, aabb) in &self.end_step_collider_aabbs {
             broad_phase.set_aabb(integration_parameters, *handle, *aabb);
         }
@@ -262,7 +259,6 @@ impl PhysicsPipeline {
         if self.soft_synced_colliders.is_empty() {
             return;
         }
-        self.join_deferred_bvh_optimize(broad_phase);
 
         for handle in &self.soft_synced_colliders {
             let Some(co) = colliders.get(*handle) else {
@@ -515,7 +511,6 @@ impl PhysicsPipeline {
                 let ccd_active =
                     ccd_solver.update_ccd_active_flags(islands, bodies, remaining_time, true);
                 any_ccd_active |= ccd_active;
-                self.join_deferred_bvh_optimize(broad_phase);
                 let first_impact = if ccd_active {
                     ccd_solver.find_first_impact(
                         remaining_time,
@@ -595,7 +590,6 @@ impl PhysicsPipeline {
                 };
                 any_ccd_active |= ccd_active;
                 if ccd_active {
-                    self.join_deferred_bvh_optimize(broad_phase);
                     self.run_ccd_motion_clamping(
                         &integration_parameters,
                         islands,

@@ -63,9 +63,6 @@ impl PhysicsPipeline {
         self.counters.stages.collision_detection_time.resume();
         self.counters.cd.broad_phase_time.resume();
 
-        // A tree-optimization pass from a previous call may still be pending.
-        self.join_deferred_bvh_optimize(broad_phase);
-
         // Update broad-phase.
         self.broad_phase_events.clear();
         broad_phase.update(
@@ -77,86 +74,74 @@ impl PhysicsPipeline {
             &mut self.broad_phase_events,
         );
 
-        // Run the update's deferred (quality-only) tree optimization on another thread
-        // while the narrow phase and solver don't need the tree;
-        // joined by `join_deferred_bvh_optimize` before next use.
-        if let Some(task) = broad_phase.take_deferred_optimize() {
-            // Deferring is unconditional — the tree this step's pair traversal already
-            // walked must stay un-optimized until the join, in every build — but the
-            // *execution* needs a spare worker. `step` itself runs inside the pool (see
-            // `PhysicsPipeline::step`), so on a single-worker pool a detached task would
-            // queue behind the `recv` waiting for it: deadlock. Hand those to the join
-            // point instead, which runs them inline.
-            #[cfg(feature = "parallel")]
-            if rayon::current_num_threads() > 1 {
-                let (tx, rx) = std::sync::mpsc::channel();
-                let mut task = task;
-                rayon::spawn(move || {
-                    task.run();
-                    let _ = tx.send(task);
-                });
-                *self.deferred_bvh.get_mut().unwrap() = Some(rx);
-            } else {
-                self.deferred_bvh_inline = Some(task);
-            }
-
-            #[cfg(not(feature = "parallel"))]
-            {
-                self.deferred_bvh_inline = Some(task);
-            }
-        }
-
+        let deferred = broad_phase.take_deferred_optimize();
         self.counters.cd.broad_phase_time.pause();
-        self.counters.cd.narrow_phase_time.resume();
-
-        // Update narrow-phase.
-        if handle_user_changes {
-            narrow_phase.handle_user_changes(
+        let mut compute_narrow_phase = || {
+            self.counters.cd.narrow_phase_time.resume();
+            if handle_user_changes {
+                narrow_phase.handle_user_changes(
+                    Some(islands),
+                    modified_colliders,
+                    removed_colliders,
+                    colliders,
+                    bodies,
+                    events,
+                );
+            }
+            narrow_phase.register_pairs(
                 Some(islands),
-                modified_colliders,
-                removed_colliders,
                 colliders,
                 bodies,
+                &self.broad_phase_events,
                 events,
             );
-        }
-        narrow_phase.register_pairs(
-            Some(islands),
-            colliders,
-            bodies,
-            &self.broad_phase_events,
-            events,
-        );
-        narrow_phase.compute_contacts(
-            integration_parameters.prediction_distance(),
-            integration_parameters.dt,
-            integration_parameters.contact_clustering,
-            if integration_parameters.contact_recycling {
-                integration_parameters.contact_recycle_distance()
-            } else {
-                0.0
-            },
-            islands,
-            bodies,
-            colliders,
-            impulse_joints,
-            multibody_joints,
-            modified_colliders,
-            hooks,
-            events,
-            Some((soft_bodies, integration_parameters)),
-        );
-        narrow_phase.compute_intersections(
-            islands,
-            bodies,
-            colliders,
-            modified_colliders,
-            hooks,
-            events,
-        );
+            narrow_phase.compute_contacts(
+                integration_parameters.prediction_distance(),
+                integration_parameters.dt,
+                integration_parameters.contact_clustering,
+                if integration_parameters.contact_recycling {
+                    integration_parameters.contact_recycle_distance()
+                } else {
+                    0.0
+                },
+                islands,
+                bodies,
+                colliders,
+                impulse_joints,
+                multibody_joints,
+                modified_colliders,
+                hooks,
+                events,
+                Some((soft_bodies, integration_parameters)),
+            );
+            narrow_phase.compute_intersections(
+                islands,
+                bodies,
+                colliders,
+                modified_colliders,
+                hooks,
+                events,
+            );
 
-        self.counters.cd.ncontact_pairs = narrow_phase.contact_graph().graph.edges.len();
-        self.counters.cd.narrow_phase_time.pause();
+            self.counters.cd.ncontact_pairs = narrow_phase.contact_graph().graph.edges.len();
+            self.counters.cd.narrow_phase_time.pause();
+        };
+
+        if let Some(mut task) = deferred {
+            #[cfg(feature = "parallel")]
+            rayon::in_place_scope(|scope| {
+                scope.spawn(|_| task.run());
+                compute_narrow_phase();
+            });
+            #[cfg(not(feature = "parallel"))]
+            {
+                compute_narrow_phase();
+                task.run();
+            }
+            broad_phase.finish_deferred_optimize(task);
+        } else {
+            compute_narrow_phase();
+        }
         self.counters.stages.collision_detection_time.pause();
     }
 

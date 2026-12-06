@@ -311,3 +311,34 @@ fn substep_groups_partition() {
     world.step();
     assert!(world.islands.solve_groups.is_empty());
 }
+
+#[test]
+#[cfg(feature = "parallel")]
+fn deferred_bvh_optimization_can_finish_on_the_stepping_worker() {
+    use crate::pipeline::PhysicsWorld;
+    use std::sync::mpsc::sync_channel;
+    use std::time::Duration;
+
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(2)
+        .build()
+        .unwrap();
+    let (occupied_tx, occupied_rx) = sync_channel(0);
+    let (release_tx, release_rx) = sync_channel(0);
+    pool.in_place_scope(|scope| {
+        scope.spawn(move |_| {
+            occupied_tx.send(()).unwrap();
+            release_rx.recv_timeout(Duration::from_secs(8)).unwrap();
+        });
+        occupied_rx.recv().unwrap();
+        pool.install(|| {
+            let mut world = PhysicsWorld::new();
+            let (body, _) = world.insert(RigidBodyBuilder::dynamic(), ColliderBuilder::ball(0.1));
+            for _ in 0..600 {
+                world.step();
+            }
+            assert!(world.bodies[body].translation().y < -50.0);
+        });
+        release_tx.send(()).unwrap();
+    });
+}
