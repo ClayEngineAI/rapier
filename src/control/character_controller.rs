@@ -666,7 +666,7 @@ impl KinematicCharacterController {
 
     fn compute_hit_info(&self, toi: ShapeCastHit) -> HitInfo {
         #[cfg(feature = "dim2")]
-        let angle_with_floor = self.up.angle_to(toi.normal1);
+        let angle_with_floor = self.up.angle_to(toi.normal1).abs();
         #[cfg(feature = "dim3")]
         let angle_with_floor = self.up.angle_between(toi.normal1);
         let is_ceiling = self.up.dot(toi.normal1) < 0.0;
@@ -828,7 +828,7 @@ impl KinematicCharacterController {
             let slope_translation = horizontal_slope_translation + vertical_slope_translation;
 
             #[cfg(feature = "dim2")]
-            let angle_with_floor = self.up.angle_to(hit.normal1);
+            let angle_with_floor = self.up.angle_to(hit.normal1).abs();
             #[cfg(feature = "dim3")]
             let angle_with_floor = self.up.angle_between(hit.normal1);
             let climbing = self.up.dot(slope_translation) >= 0.0;
