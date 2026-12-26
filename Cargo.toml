@@ -96,7 +96,7 @@ wide = { version = "1", default-features = false }
 
 # Optional (optional = true must be set per-crate, not here)
 web-time = "1.1"
-rayon = "1"
+rayon = "1.7"
 serde = { version = "1", default-features = false, features = ["derive"] }
 
 # Testbed / rendering / tooling
