@@ -136,7 +136,14 @@ impl PhysicsPipeline {
     fn join_deferred_bvh_optimize(&mut self, broad_phase: &mut BroadPhaseBvh) {
         #[cfg(feature = "parallel")]
         if let Some(rx) = self.deferred_bvh.get_mut().unwrap().take() {
-            let task = rx.recv().expect("the deferred BVH optimization task died");
+            let task = loop {
+                match rx.try_recv() {
+                    Ok(task) => break task,
+                    Err(std::sync::mpsc::TryRecvError::Empty)
+                        if rayon::yield_local() == Some(rayon::Yield::Executed) => {}
+                    _ => break rx.recv().expect("the deferred BVH optimization task died"),
+                }
+            };
             broad_phase.finish_deferred_optimize(task);
             return;
         }
