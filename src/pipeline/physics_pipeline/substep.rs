@@ -477,6 +477,7 @@ impl PhysicsPipeline {
                 colliders,
                 multibody_joints,
             );
+            self.join_deferred_bvh_optimize(broad_phase);
             colliders.set_modified(modified_colliders);
             self.counters.step_completed();
             return;
